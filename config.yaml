@@ -9,7 +9,7 @@ thresholds:
   brute_force_failed_attempts: 5
 
 llm:
-  provider: "ollama"
+  provider: "deterministic"
   ollama_url: "http://ollama-gateway:11434/api/generate"
   model: "qwen2.5-coder:7b"
 

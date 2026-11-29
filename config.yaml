@@ -10,7 +10,7 @@ thresholds:
 
 llm:
   provider: "ollama"
-  ollama_url: "http://host.docker.internal:11434/api/generate"
+  ollama_url: "http://ollama-gateway:11434/api/generate"
   model: "qwen2.5-coder:7b"
 
 integrations:

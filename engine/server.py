@@ -47,7 +47,7 @@ async def index():
     return HTMLResponse("<h1>Aegis-SOAR Orchestrator</h1><p>static/index.html missing.</p>")
 
 @app.post("/api/v1/alerts/webhook")
-async def receive_webhook(alert: WebhookAlert):
+def receive_webhook(alert: WebhookAlert):
     if alert.playbook == "phishing_triage":
         if not alert.recipient_email and not alert.sender_email and not alert.extracted_urls:
             raise HTTPException(
@@ -73,11 +73,11 @@ async def receive_webhook(alert: WebhookAlert):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/v1/executions")
-async def get_executions():
+def get_executions():
     return orchestrator.execution_history
 
 @app.post("/api/v1/alerts/wazuh")
-async def ingest_wazuh_alert(payload: Dict[str, Any]):
+def ingest_wazuh_alert(payload: Dict[str, Any]):
     try:
         alert = orchestrator.wazuh.parse_webhook_alert(payload)
         investigation = orchestrator.investigate_alert(alert)
@@ -86,7 +86,7 @@ async def ingest_wazuh_alert(payload: Dict[str, Any]):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/v1/alerts/investigate")
-async def investigate_alert_endpoint(payload: Union[List[Dict[str, Any]], Dict[str, Any]]):
+def investigate_alert_endpoint(payload: Union[List[Dict[str, Any]], Dict[str, Any]]):
     try:
         from engine.models import SecurityAlert
         import uuid
@@ -116,11 +116,11 @@ async def investigate_alert_endpoint(payload: Union[List[Dict[str, Any]], Dict[s
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/api/v1/verdicts/pending")
-async def list_pending_verdicts():
+def list_pending_verdicts():
     return orchestrator.approval_gate.list_pending()
 
 @app.get("/api/v1/verdicts/{investigation_id}")
-async def get_verdict_details(investigation_id: str):
+def get_verdict_details(investigation_id: str):
     inv = orchestrator.approval_gate.get_investigation(investigation_id)
     if not inv:
         raise HTTPException(status_code=404, detail="Investigation not found")
@@ -131,7 +131,7 @@ class ApprovalDecision(BaseModel):
     notes: Optional[str] = "Approved after review"
 
 @app.post("/api/v1/verdicts/{investigation_id}/approve")
-async def approve_verdict(investigation_id: str, decision: ApprovalDecision = ApprovalDecision()):
+def approve_verdict(investigation_id: str, decision: ApprovalDecision = ApprovalDecision()):
     try:
         result = orchestrator.approval_gate.approve(
             investigation_id=investigation_id,
@@ -145,7 +145,7 @@ async def approve_verdict(investigation_id: str, decision: ApprovalDecision = Ap
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/v1/verdicts/{investigation_id}/reject")
-async def reject_verdict(investigation_id: str, decision: ApprovalDecision = ApprovalDecision()):
+def reject_verdict(investigation_id: str, decision: ApprovalDecision = ApprovalDecision()):
     try:
         result = orchestrator.approval_gate.reject(
             investigation_id=investigation_id,

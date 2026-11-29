@@ -73,7 +73,11 @@ class TestAegisInvestigator(unittest.TestCase):
                 "raw_log": "DNS request"
             }
         ]
-        res = asyncio.run(investigate_alert_endpoint(batch_payload))
+        import inspect
+        if inspect.iscoroutinefunction(investigate_alert_endpoint):
+            res = asyncio.run(investigate_alert_endpoint(batch_payload))
+        else:
+            res = investigate_alert_endpoint(batch_payload)
         self.assertEqual(res["status"], "success")
         self.assertEqual(res["count"], 2)
         self.assertEqual(len(res["investigations"]), 2)

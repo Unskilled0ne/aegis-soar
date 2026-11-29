@@ -8,6 +8,11 @@ thresholds:
   abuseipdb_confidence_score: 75
   brute_force_failed_attempts: 5
 
+llm:
+  provider: "ollama"
+  ollama_url: "http://host.docker.internal:11434/api/generate"
+  model: "qwen2.5-coder:7b"
+
 integrations:
   virustotal:
     api_key: ""  # If blank, uses intelligent local threat intel engine
@@ -16,7 +21,10 @@ integrations:
   slack:
     webhook_url: "https://hooks.slack.com/services/MOCK/SECURITY/ALERTS"
   firewall:
-    driver: "mock_iptables"  # "mock_iptables" or "cloudflare_waf"
+    driver: "adguard_dns"
+    adguard_url: "http://adguardhome:3000"
+    adguard_user: "admin"
+    adguard_password: "ZwJpqFHxPk4UI12uD3lkm3ct"
   identity:
     driver: "mock_okta"
 

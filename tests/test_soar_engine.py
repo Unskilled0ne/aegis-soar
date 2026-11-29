@@ -87,5 +87,12 @@ class TestSOAREngine(unittest.TestCase):
         self.assertEqual(res["status"], "FAILED")
         self.assertEqual(res["verdict"], "EXECUTION_ERROR")
 
+    def test_adguard_domain_sinkhole(self):
+        fw = FirewallService(driver="adguard_dns", adguard_url="")
+        res = fw.block_domain("c2-malicious.com", reason="Zeek DNS Tunneling Alert")
+        self.assertEqual(res["status"], "success")
+        self.assertEqual(res["action"], "DOMAIN_SINKHOLED")
+        self.assertEqual(res["domain"], "c2-malicious.com")
+
 if __name__ == "__main__":
     unittest.main()

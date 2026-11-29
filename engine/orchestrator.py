@@ -26,17 +26,25 @@ class SOAROrchestrator:
         vt_key = integrations_cfg.get("virustotal", {}).get("api_key", "")
         abuse_key = integrations_cfg.get("abuseipdb", {}).get("api_key", "")
         slack_url = integrations_cfg.get("slack", {}).get("webhook_url", "")
-        fw_driver = integrations_cfg.get("firewall", {}).get("driver", "mock_iptables")
-        id_driver = integrations_cfg.get("identity", {}).get("driver", "mock_okta")
-
+        fw_cfg = integrations_cfg.get("firewall", {})
+        fw_driver = fw_cfg.get("driver", "mock_iptables")
+        adguard_url = fw_cfg.get("adguard_url", "")
+        adguard_user = fw_cfg.get("adguard_user", "")
+        adguard_pass = fw_cfg.get("adguard_password", "")
         thresholds = self.config.get("thresholds", {})
         self.phishing_threshold = thresholds.get("phishing_malicious_engines", 3)
         self.abuse_score_threshold = thresholds.get("abuseipdb_confidence_score", 75)
         self.bruteforce_attempts_threshold = thresholds.get("brute_force_failed_attempts", 5)
 
+        id_driver = integrations_cfg.get("identity", {}).get("driver", "mock_okta")
         self.threat_intel = ThreatIntelService(vt_api_key=vt_key, abuse_api_key=abuse_key)
         self.identity = IdentityService(driver=id_driver)
-        self.firewall = FirewallService(driver=fw_driver)
+        self.firewall = FirewallService(
+            driver=fw_driver,
+            adguard_url=adguard_url,
+            adguard_user=adguard_user,
+            adguard_pass=adguard_pass
+        )
         self.ticketing = CaseManagementService()
         self.notifier = NotificationService(webhook_url=slack_url)
         self.wazuh = WazuhConnector()

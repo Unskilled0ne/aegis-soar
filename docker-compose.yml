@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   aegis-soar:
     build: .
@@ -10,4 +8,6 @@ services:
       - ./logs:/app/logs
     environment:
       - ENVIRONMENT=production
+      - SOAR_API_TOKENS=${SOAR_API_TOKENS:?set SOAR_API_TOKENS}
+      - SOAR_PROXY_SECRET=${SOAR_PROXY_SECRET:-}
     restart: unless-stopped

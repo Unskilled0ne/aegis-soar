@@ -1,7 +1,8 @@
+import hmac
 import os
 import yaml
 from typing import Dict, Any, List, Optional, Union
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -17,6 +18,30 @@ def load_config() -> Dict[str, Any]:
         except Exception:
             pass
     return {}
+
+API_TOKENS = [t.strip() for t in os.environ.get("SOAR_API_TOKENS", "").split(",") if t.strip()]
+PROXY_SECRET = os.environ.get("SOAR_PROXY_SECRET", "").strip()
+AUTH_DISABLED = os.environ.get("SOAR_AUTH_DISABLED", "").strip().lower() == "true"
+PROXY_HEADER = "x-soar-proxy-secret"
+
+
+def _matches(candidate: str, secrets: List[str]) -> bool:
+    return any(hmac.compare_digest(candidate.encode(), secret.encode()) for secret in secrets)
+
+
+def require_auth(request: Request) -> None:
+    if AUTH_DISABLED:
+        return
+    if not API_TOKENS and not PROXY_SECRET:
+        raise HTTPException(status_code=503, detail="API authentication is not configured")
+    proxy_secret = request.headers.get(PROXY_HEADER, "")
+    if PROXY_SECRET and proxy_secret and _matches(proxy_secret, [PROXY_SECRET]):
+        return
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and token.strip() and _matches(token.strip(), API_TOKENS):
+        return
+    raise HTTPException(status_code=401, detail="Unauthorized", headers={"WWW-Authenticate": "Bearer"})
+
 
 config = load_config()
 orchestrator = SOAROrchestrator(config=config)
@@ -46,7 +71,7 @@ async def index():
         return FileResponse(index_path)
     return HTMLResponse("<h1>Aegis-SOAR Orchestrator</h1><p>static/index.html missing.</p>")
 
-@app.post("/api/v1/alerts/webhook")
+@app.post("/api/v1/alerts/webhook", dependencies=[Depends(require_auth)])
 def receive_webhook(alert: WebhookAlert):
     if alert.playbook == "phishing_triage":
         if not alert.recipient_email and not alert.sender_email and not alert.extracted_urls:
@@ -72,11 +97,11 @@ def receive_webhook(alert: WebhookAlert):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.get("/api/v1/executions")
+@app.get("/api/v1/executions", dependencies=[Depends(require_auth)])
 def get_executions():
     return orchestrator.execution_history
 
-@app.post("/api/v1/alerts/wazuh")
+@app.post("/api/v1/alerts/wazuh", dependencies=[Depends(require_auth)])
 def ingest_wazuh_alert(payload: Dict[str, Any]):
     try:
         alert = orchestrator.wazuh.parse_webhook_alert(payload)
@@ -85,7 +110,7 @@ def ingest_wazuh_alert(payload: Dict[str, Any]):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/api/v1/alerts/investigate")
+@app.post("/api/v1/alerts/investigate", dependencies=[Depends(require_auth)])
 def investigate_alert_endpoint(payload: Union[List[Dict[str, Any]], Dict[str, Any]]):
     try:
         from engine.models import SecurityAlert
@@ -115,11 +140,11 @@ def investigate_alert_endpoint(payload: Union[List[Dict[str, Any]], Dict[str, An
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.get("/api/v1/verdicts/pending")
+@app.get("/api/v1/verdicts/pending", dependencies=[Depends(require_auth)])
 def list_pending_verdicts():
     return orchestrator.approval_gate.list_pending()
 
-@app.get("/api/v1/verdicts/{investigation_id}")
+@app.get("/api/v1/verdicts/{investigation_id}", dependencies=[Depends(require_auth)])
 def get_verdict_details(investigation_id: str):
     inv = orchestrator.approval_gate.get_investigation(investigation_id)
     if not inv:
@@ -130,7 +155,7 @@ class ApprovalDecision(BaseModel):
     analyst_id: str = "analyst@apexfin.corp"
     notes: Optional[str] = "Approved after review"
 
-@app.post("/api/v1/verdicts/{investigation_id}/approve")
+@app.post("/api/v1/verdicts/{investigation_id}/approve", dependencies=[Depends(require_auth)])
 def approve_verdict(investigation_id: str, decision: ApprovalDecision = ApprovalDecision()):
     try:
         result = orchestrator.approval_gate.approve(
@@ -144,7 +169,7 @@ def approve_verdict(investigation_id: str, decision: ApprovalDecision = Approval
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/api/v1/verdicts/{investigation_id}/reject")
+@app.post("/api/v1/verdicts/{investigation_id}/reject", dependencies=[Depends(require_auth)])
 def reject_verdict(investigation_id: str, decision: ApprovalDecision = ApprovalDecision()):
     try:
         result = orchestrator.approval_gate.reject(

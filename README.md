@@ -135,6 +135,33 @@ Access the dashboard at **`http://localhost:8082`** to:
 
 ---
 
+## 🔐 API Authentication
+
+Every `/api/v1` route requires credentials; the dashboard page itself is public.
+
+| Variable | Purpose |
+| --- | --- |
+| `SOAR_API_TOKENS` | Comma-separated bearer tokens, one per client (Wazuh, NDR sensor), so each can be rotated independently |
+| `SOAR_PROXY_SECRET` | Shared secret a reverse proxy injects as `X-Soar-Proxy-Secret` after authenticating the user (e.g. Traefik behind Authentik) |
+| `SOAR_AUTH_DISABLED` | Set to `true` only for local development |
+
+With neither tokens nor a proxy secret configured the API fails closed with `503`. Tokens are compared in constant time.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/executions
+```
+
+## 📦 Supply Chain
+
+Images are published to `ghcr.io/unskilled0ne/aegis-soar` with a BuildKit SBOM, SLSA provenance, a keyless cosign signature and a GitHub build attestation:
+
+```bash
+cosign verify ghcr.io/unskilled0ne/aegis-soar:latest \
+  --certificate-identity-regexp '^https://github.com/Unskilled0ne/aegis-soar/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/unskilled0ne/aegis-soar:latest --owner Unskilled0ne
+```
+
 ## 👤 Author
 
 **Vasilis Tsiamouras**  

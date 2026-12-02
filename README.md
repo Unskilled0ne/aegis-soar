@@ -147,6 +147,15 @@ Every `/api/v1` route requires credentials; the dashboard page itself is public.
 
 With neither tokens nor a proxy secret configured the API fails closed with `503`. Tokens are compared in constant time.
 
+Integration credentials are read from the environment and never from `config.yaml`, which is baked into the published image:
+
+| Variable | Purpose |
+| --- | --- |
+| `ADGUARD_PASSWORD` | AdGuard Home admin password for the `adguard_dns` sinkhole driver |
+| `VIRUSTOTAL_API_KEY` | VirusTotal lookups; local heuristics when unset |
+| `ABUSEIPDB_API_KEY` | AbuseIPDB lookups; local heuristics when unset |
+| `SLACK_WEBHOOK_URL` | Slack notifications; logged only when unset |
+
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/v1/executions
 ```

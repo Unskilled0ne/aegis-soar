@@ -1,5 +1,6 @@
 import email.utils
 import logging
+import os
 import time
 import uuid
 from datetime import datetime, timezone
@@ -23,14 +24,14 @@ class SOAROrchestrator:
         self.config = config or {}
         
         integrations_cfg = self.config.get("integrations", {})
-        vt_key = integrations_cfg.get("virustotal", {}).get("api_key", "")
-        abuse_key = integrations_cfg.get("abuseipdb", {}).get("api_key", "")
-        slack_url = integrations_cfg.get("slack", {}).get("webhook_url", "")
+        vt_key = os.environ.get("VIRUSTOTAL_API_KEY") or integrations_cfg.get("virustotal", {}).get("api_key", "")
+        abuse_key = os.environ.get("ABUSEIPDB_API_KEY") or integrations_cfg.get("abuseipdb", {}).get("api_key", "")
+        slack_url = os.environ.get("SLACK_WEBHOOK_URL") or integrations_cfg.get("slack", {}).get("webhook_url", "")
         fw_cfg = integrations_cfg.get("firewall", {})
         fw_driver = fw_cfg.get("driver", "mock_iptables")
         adguard_url = fw_cfg.get("adguard_url", "")
         adguard_user = fw_cfg.get("adguard_user", "")
-        adguard_pass = fw_cfg.get("adguard_password", "")
+        adguard_pass = os.environ.get("ADGUARD_PASSWORD") or fw_cfg.get("adguard_password", "")
         thresholds = self.config.get("thresholds", {})
         self.phishing_threshold = thresholds.get("phishing_malicious_engines", 3)
         self.abuse_score_threshold = thresholds.get("abuseipdb_confidence_score", 75)

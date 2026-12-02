@@ -15,16 +15,16 @@ llm:
 
 integrations:
   virustotal:
-    api_key: ""  # If blank, uses intelligent local threat intel engine
+    api_key: ""
   abuseipdb:
     api_key: ""
   slack:
-    webhook_url: "https://hooks.slack.com/services/MOCK/SECURITY/ALERTS"
+    webhook_url: ""
   firewall:
     driver: "adguard_dns"
     adguard_url: "http://adguardhome:3000"
     adguard_user: "admin"
-    adguard_password: "ZwJpqFHxPk4UI12uD3lkm3ct"
+    adguard_password: ""
   identity:
     driver: "mock_okta"
 

@@ -10,4 +10,5 @@ services:
       - ENVIRONMENT=production
       - SOAR_API_TOKENS=${SOAR_API_TOKENS:?set SOAR_API_TOKENS}
       - SOAR_PROXY_SECRET=${SOAR_PROXY_SECRET:-}
+      - ADGUARD_PASSWORD=${ADGUARD_PASSWORD:-}
     restart: unless-stopped

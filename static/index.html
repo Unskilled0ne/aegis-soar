@@ -166,6 +166,8 @@
         function renderBadge(verdict) {
             if (verdict.includes('CONTAINED')) {
                 return '<span class="px-2 py-0.5 rounded text-[10px] bg-rose-950 text-rose-300 border border-rose-800 font-bold">CONTAINED</span>';
+            } else if (verdict.includes('RECOMMENDED')) {
+                return '<span class="px-2 py-0.5 rounded text-[10px] bg-amber-950 text-amber-300 border border-amber-800 font-bold" title="Containment decided but not applied: a driver is simulated or failed">RECOMMENDED</span>';
             } else if (verdict.includes('CLEARED')) {
                 return '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800">BENIGN</span>';
             }

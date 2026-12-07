@@ -4,6 +4,9 @@ IP drivers:
   simulated  records what it would do; nothing outside the process changes
   nftables   adds the address to a timed nftables set that a drop rule matches,
              so a ban lifts itself when its TTL runs out
+  wazuh      asks the Wazuh manager to run the firewall-drop active response
+             on its agents (WAZUH_API_URL, WAZUH_API_USER, WAZUH_API_PASSWORD;
+             WAZUH_CA_BUNDLE or WAZUH_VERIFY_TLS=false for a self-signed API)
 
 Domain sinkholing goes to AdGuard Home when adguard_url is set.
 
@@ -51,6 +54,7 @@ class FirewallService:
         adguard_pass: Optional[str] = None,
         never_block: Optional[Iterable[str]] = None,
         nft_binary: str = "nft",
+        wazuh_agents: str = "all",
     ):
         # mock_iptables was the old name of the simulated driver.
         self.driver = "simulated" if driver in ("mock_iptables", "adguard_dns") else driver
@@ -59,6 +63,12 @@ class FirewallService:
         self.adguard_pass = adguard_pass or os.environ.get("ADGUARD_PASSWORD", "")
         self.never_block = [ipaddress.ip_network(n, strict=False) for n in (never_block or DEFAULT_NEVER_BLOCK)]
         self.nft_binary = nft_binary
+        self.wazuh_url = os.environ.get("WAZUH_API_URL", "").rstrip("/")
+        self.wazuh_user = os.environ.get("WAZUH_API_USER", "")
+        self.wazuh_password = os.environ.get("WAZUH_API_PASSWORD", "")
+        self.wazuh_agents = str(wazuh_agents)
+        ca = os.environ.get("WAZUH_CA_BUNDLE")
+        self.wazuh_verify = ca if ca else os.environ.get("WAZUH_VERIFY_TLS", "true").lower() != "false"
         self._nft_ready = False
         self.blocked_ips: List[Dict[str, Any]] = []
         self.blocked_domains: List[Dict[str, Any]] = []
@@ -87,6 +97,8 @@ class FirewallService:
             except (OSError, subprocess.SubprocessError) as e:
                 # e.g. EPERM executing nft without NET_ADMIN, or a timeout
                 outcome = {**result, "status": "failed", "detail": f"nft: {e}"}
+        elif self.driver == "wazuh":
+            outcome = self._wazuh_block(addr, result)
         else:
             outcome = {**result, "status": "failed", "detail": f"unknown firewall driver {self.driver!r}"}
 
@@ -118,6 +130,38 @@ class FirewallService:
         if proc.returncode != 0:
             return {**result, "status": "failed", "detail": proc.stderr.strip()}
         return {**result, "status": "applied", "detail": f"inet {NFT_TABLE} {setname} += {addr} ({ttl_minutes}m)"}
+
+    def _wazuh_block(self, addr, result: Dict[str, Any]) -> Dict[str, Any]:
+        """PUT /active-response with the stock firewall-drop script. How long
+        the block lasts is set by the agents' active-response timeout."""
+        if not (self.wazuh_url and self.wazuh_user and self.wazuh_password):
+            return {**result, "status": "failed", "detail": "WAZUH_API_URL, WAZUH_API_USER and WAZUH_API_PASSWORD are required"}
+        try:
+            auth = requests.post(
+                f"{self.wazuh_url}/security/user/authenticate",
+                auth=(self.wazuh_user, self.wazuh_password), verify=self.wazuh_verify, timeout=10,
+            )
+            if auth.status_code != 200:
+                return {**result, "status": "failed", "detail": f"Wazuh auth HTTP {auth.status_code}"}
+            token = auth.json()["data"]["token"]
+            resp = requests.put(
+                f"{self.wazuh_url}/active-response",
+                # Omitting agents_list targets every agent.
+                params={} if self.wazuh_agents in ("", "all") else {"agents_list": self.wazuh_agents},
+                json={"command": "!firewall-drop", "arguments": [], "alert": {"data": {"srcip": str(addr)}}},
+                headers={"Authorization": f"Bearer {token}"}, verify=self.wazuh_verify, timeout=10,
+            )
+        except (requests.RequestException, KeyError, ValueError) as e:
+            return {**result, "status": "failed", "detail": f"Wazuh: {type(e).__name__}"}
+        if resp.status_code != 200:
+            return {**result, "status": "failed", "detail": f"Wazuh active-response HTTP {resp.status_code}"}
+        data = resp.json().get("data", {})
+        affected = data.get("total_affected_items", 0)
+        failed = data.get("failed_items") or []
+        if not affected:
+            return {**result, "status": "failed", "detail": f"no agent ran firewall-drop ({len(failed)} failed)"}
+        return {**result, "status": "applied", "detail": f"firewall-drop on {affected} Wazuh agent(s)"
+                + (f", {len(failed)} failed" if failed else "")}
 
     def unblock_ip(self, ip_address: str) -> Dict[str, Any]:
         result = {"action": "UNBLOCK_IP", "ip": ip_address, "driver": self.driver}

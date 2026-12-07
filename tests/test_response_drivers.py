@@ -41,7 +41,7 @@ class FakeAPI:
                 self.end_headers()
                 self.wfile.write(payload)
 
-            do_GET = do_POST = do_DELETE = do_PATCH = _serve
+            do_GET = do_POST = do_DELETE = do_PATCH = do_PUT = _serve
 
             def log_message(self, *args):
                 pass
@@ -268,3 +268,57 @@ def test_failed_block_is_not_reported_as_contained():
     res = orch.run_playbook("bruteforce_containment", {"attacker_ip": "203.0.113.9", "attempt_count": 50})
     assert res["verdict"] == "CONTAINMENT_RECOMMENDED"
     assert any(a.startswith("FAILED to block IP 203.0.113.9") for a in res["actions_taken"])
+
+
+# Wazuh active response
+
+def test_wazuh_runs_firewall_drop_on_agents(fake_api, monkeypatch):
+    api = fake_api({
+        ("POST", "/security/user/authenticate"): (200, {"data": {"token": "jwt-1"}}),
+        ("PUT", "/active-response"): (200, {"data": {"total_affected_items": 2, "failed_items": []}}),
+    })
+    monkeypatch.setenv("WAZUH_API_URL", api.url)
+    monkeypatch.setenv("WAZUH_API_USER", "wazuh")
+    monkeypatch.setenv("WAZUH_API_PASSWORD", "pw")
+    res = FirewallService(driver="wazuh", wazuh_agents="001,002").block_ip("203.0.113.9", reason="x")
+    assert res["status"] == "applied" and "2 Wazuh agent" in res["detail"]
+    put = api.calls[-1]
+    assert put["path"] == "/active-response?agents_list=001%2C002"
+    assert put["headers"]["Authorization"] == "Bearer jwt-1"
+    assert json.loads(put["body"]) == {"command": "!firewall-drop", "arguments": [], "alert": {"data": {"srcip": "203.0.113.9"}}}
+
+
+def test_wazuh_with_no_agent_affected_is_a_failure(fake_api, monkeypatch):
+    api = fake_api({
+        ("POST", "/security/user/authenticate"): (200, {"data": {"token": "t"}}),
+        ("PUT", "/active-response"): (200, {"data": {"total_affected_items": 0, "failed_items": [{"id": "001"}]}}),
+    })
+    monkeypatch.setenv("WAZUH_API_URL", api.url)
+    monkeypatch.setenv("WAZUH_API_USER", "u")
+    monkeypatch.setenv("WAZUH_API_PASSWORD", "p")
+    res = FirewallService(driver="wazuh").block_ip("203.0.113.9", reason="x")
+    assert res["status"] == "failed"
+    assert api.calls[-1]["path"] == "/active-response", "all agents: no agents_list"
+
+
+# Notifications
+
+def test_discord_and_slack_get_inert_text(fake_api):
+    from engine.integrations.notifier import NotificationService
+    discord = fake_api({("POST", "/discord"): (204, None)})
+    slack = fake_api({("POST", "/slack"): (200, None)})
+    n = NotificationService(webhook_url=f"{slack.url}/slack", discord_webhook_url=f"{discord.url}/discord")
+    res = n.dispatch_alert("Phish @everyone", "HIGH", "CASE-1", ["<!channel>", "@here"], ["Did block IP 1.2.3.4"])
+    assert res["deliveries"] == {"slack": "delivered", "discord": "delivered"}
+
+    d = json.loads(discord.calls[0]["body"])
+    assert d["allowed_mentions"] == {"parse": []}
+    assert d["embeds"][0]["color"] == 0xF59E0B
+    s = json.loads(slack.calls[0]["body"])["text"]
+    assert "<!channel>" not in s and "&lt;!channel&gt;" in s
+
+
+def test_notifier_without_webhooks_says_nothing_was_sent():
+    from engine.integrations.notifier import NotificationService
+    res = NotificationService().dispatch_alert("t", "LOW", "C", [], [])
+    assert res["status"] == "not_delivered"

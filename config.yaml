@@ -19,12 +19,16 @@ integrations:
   abuseipdb:
     api_key: ""
   slack:
-    webhook_url: ""
-  # IP blocks: "simulated" or "nftables" (needs NET_ADMIN on the host's
-  # network namespace; see README). Domains go to AdGuard Home when
+    webhook_url: ""           # or SLACK_WEBHOOK_URL
+  discord:
+    webhook_url: ""           # or DISCORD_WEBHOOK_URL
+  # IP blocks: "simulated", "nftables" (needs NET_ADMIN on the host's
+  # network namespace; see README) or "wazuh" (firewall-drop active response
+  # on Wazuh agents: WAZUH_API_URL, WAZUH_API_USER, WAZUH_API_PASSWORD). Domains go to AdGuard Home when
   # adguard_url is set.
   firewall:
     driver: "simulated"
+    wazuh_agents: "all"       # or a comma-separated agent id list
     never_block:              # never blocked whatever a verdict says
       - "127.0.0.0/8"
       - "::1/128"

@@ -58,10 +58,10 @@ lines are attacker-controlled.
 | Integration | Driver | What it does |
 |---|---|---|
 | VirusTotal, AbuseIPDB | on when `VIRUSTOTAL_API_KEY` / `ABUSEIPDB_API_KEY` are set | reputation for URLs, hashes and IPs; local heuristics otherwise |
-| Slack | on when `SLACK_WEBHOOK_URL` is set | incident notifications |
+| Slack, Discord | on when `SLACK_WEBHOOK_URL` / `DISCORD_WEBHOOK_URL` is set | incident notifications with the actions' real outcome and a link to the TheHive case; attacker-supplied text is escaped and Discord mentions are disabled, so an IOC like `@everyone` pings no one |
 | AdGuard Home | on when `adguard_url` is set | sinkholes domains by adding `\|\|domain^` to the user rules |
 | LLM investigator | `llm.provider`: `ollama`, `openai`, `custom_api` | verdicts on `/alerts/investigate`; deterministic rules otherwise |
-| IP blocking | `firewall.driver`: `simulated`, `nftables` | adds the address to a timed nftables set that a drop rule matches, so a 24 h ban lifts itself |
+| IP blocking | `firewall.driver`: `simulated`, `nftables`, `wazuh` | nftables: adds the address to a timed set that a drop rule matches, so a 24 h ban lifts itself. Wazuh: runs the `firewall-drop` active response on the agents (`wazuh_agents`), which lifts it after the agents' configured timeout |
 | Sessions and accounts | `identity.driver`: `simulated`, `okta`, `entra` | Okta: clears sessions and OAuth tokens, suspends the user. Entra ID: `revokeSignInSessions`, `accountEnabled=false` |
 | Cases | `cases.driver`: `memory`, `thehive` | TheHive 5: the case, one typed observable per IOC (ip, url, domain, hash, mail), the audit trail as comments |
 
@@ -106,13 +106,17 @@ OKTA_ORG_URL=https://example.okta.com OKTA_API_TOKEN=... SOAR_IDENTITY_DRIVER=ok
 # Entra ID: app registration with User.RevokeSessions.All and User.EnableDisableAccount.All
 ENTRA_TENANT_ID=... ENTRA_CLIENT_ID=... ENTRA_CLIENT_SECRET=... SOAR_IDENTITY_DRIVER=entra
 
+# Wazuh active response (WAZUH_CA_BUNDLE for a self-signed manager certificate)
+WAZUH_API_URL=https://wazuh-manager:55000 WAZUH_API_USER=... WAZUH_API_PASSWORD=... SOAR_FIREWALL_DRIVER=wazuh
+
 # TheHive 5 (THEHIVE_ORGANISATION optional)
 THEHIVE_URL=https://thehive.example THEHIVE_API_KEY=... SOAR_CASES_DRIVER=thehive
 ```
 
-The Okta, Entra and TheHive drivers are tested against local fakes that
+The Okta, Entra, Wazuh, TheHive and webhook drivers are tested against local fakes that
 record each request (method, path, auth header, body) and check it against the
-vendors' documented APIs; they have not been run against live tenants. If
+vendors' documented APIs; they have not been run against live services. A Wazuh call that no agent
+carried out counts as `failed`. If
 TheHive is unreachable the case is still kept locally and marked
 `sync: failed`.
 

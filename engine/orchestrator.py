@@ -49,11 +49,15 @@ class SOAROrchestrator:
             adguard_user=adguard_user,
             adguard_pass=adguard_pass,
             never_block=fw_cfg.get("never_block"),
+            wazuh_agents=fw_cfg.get("wazuh_agents", "all"),
         )
         self.ticketing = CaseManagementService(
             platform=os.environ.get("SOAR_CASES_DRIVER") or integrations_cfg.get("cases", {}).get("driver", "memory")
         )
-        self.notifier = NotificationService(webhook_url=slack_url)
+        self.notifier = NotificationService(
+            webhook_url=slack_url,
+            discord_webhook_url=os.environ.get("DISCORD_WEBHOOK_URL") or integrations_cfg.get("discord", {}).get("webhook_url", ""),
+        )
         self.wazuh = WazuhConnector()
         self.enrichment = EnrichmentPipeline(threat_intel=self.threat_intel, config=self.config)
         self.investigator = LLMInvestigator(config=self.config)
@@ -182,14 +186,15 @@ class SOAROrchestrator:
                 actions.append(describe(o))
                 self.ticketing.add_audit_log(case_id, describe(o))
 
-            self.notifier.dispatch_alert(
-                title=f"Phishing Contained: {recipient}",
+            note = self.notifier.dispatch_alert(
+                title=f"Phishing targeting {recipient}",
                 severity=severity,
                 case_id=case_id,
                 iocs=urls,
-                actions_taken=actions
+                actions_taken=actions,
+                case_link=self.ticketing.case_link(case_id),
             )
-            steps.append({"step": "DISPATCH_NOTIFICATIONS", "status": "COMPLETED", "details": "Dispatched high-priority Slack webhook."})
+            steps.append({"step": "DISPATCH_NOTIFICATIONS", "status": "COMPLETED", "details": f"Notifications: {note['deliveries']}"})
 
             contained = all(o["status"] == "applied" for o in outcomes)
             return {
@@ -248,14 +253,15 @@ class SOAROrchestrator:
             self.ticketing.add_audit_log(case_id, describe(fw_res))
             steps.append({"step": "FIREWALL_BLOCK", "status": step_status(fw_res), "details": describe(fw_res)})
 
-            self.notifier.dispatch_alert(
-                title=f"Brute-Force Attacker Auto-Banned: {attacker_ip}",
+            note = self.notifier.dispatch_alert(
+                title=f"Brute force from {attacker_ip}",
                 severity=severity,
                 case_id=case_id,
                 iocs=[attacker_ip],
-                actions_taken=actions
+                actions_taken=actions,
+                case_link=self.ticketing.case_link(case_id),
             )
-            steps.append({"step": "DISPATCH_NOTIFICATIONS", "status": "COMPLETED", "details": "Alerted SecOps team via Slack."})
+            steps.append({"step": "DISPATCH_NOTIFICATIONS", "status": "COMPLETED", "details": f"Notifications: {note['deliveries']}"})
 
             return {
                 "status": "SUCCESS",

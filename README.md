@@ -30,8 +30,9 @@ not evidence of accuracy on real traffic. To score an actual model, configure
 `llm` (below) and run with `--require-llm`, which exits 2 if any verdict came
 from the fallback.
 
-`pytest` runs 28 tests: API auth, the investigator and its injection
-handling, the playbooks, and the evaluation's own integrity.
+`pytest` runs 49 tests (one needs root and nftables; CI runs it): API auth, the investigator and its injection
+handling, the playbooks, the response drivers, and the evaluation's own
+integrity.
 
 ## How alerts flow
 
@@ -54,19 +55,66 @@ lines are attacker-controlled.
 
 ## Integrations
 
-| Integration | Status |
-|---|---|
-| VirusTotal, AbuseIPDB | real API calls when `VIRUSTOTAL_API_KEY` / `ABUSEIPDB_API_KEY` are set; local heuristics otherwise |
-| Slack | real webhook when `SLACK_WEBHOOK_URL` is set; logged otherwise |
-| AdGuard Home DNS sinkhole | real: adds `\|\|domain^` to the user rules over the AdGuard API |
-| LLM investigator | Ollama or any OpenAI-compatible API (`llm.provider`); deterministic rules otherwise |
-| Firewall IP block | simulated: records the `iptables` rule it would apply |
-| Okta / AD session revocation | simulated (`mock_okta`) |
-| TheHive cases | simulated: cases are kept in memory |
+| Integration | Driver | What it does |
+|---|---|---|
+| VirusTotal, AbuseIPDB | on when `VIRUSTOTAL_API_KEY` / `ABUSEIPDB_API_KEY` are set | reputation for URLs, hashes and IPs; local heuristics otherwise |
+| Slack | on when `SLACK_WEBHOOK_URL` is set | incident notifications |
+| AdGuard Home | on when `adguard_url` is set | sinkholes domains by adding `\|\|domain^` to the user rules |
+| LLM investigator | `llm.provider`: `ollama`, `openai`, `custom_api` | verdicts on `/alerts/investigate`; deterministic rules otherwise |
+| IP blocking | `firewall.driver`: `simulated`, `nftables` | adds the address to a timed nftables set that a drop rule matches, so a 24 h ban lifts itself |
+| Sessions and accounts | `identity.driver`: `simulated`, `okta`, `entra` | Okta: clears sessions and OAuth tokens, suspends the user. Entra ID: `revokeSignInSessions`, `accountEnabled=false` |
+| Cases | `cases.driver`: `memory`, `thehive` | TheHive 5: the case, one typed observable per IOC (ip, url, domain, hash, mail), the audit trail as comments |
 
-The simulated drivers return the same result shape as a real one would, so
-playbooks and the dashboard behave as in production, but nothing outside the
-process changes. Treat a "contained" verdict from them as a recommendation.
+Drivers can also be set with `SOAR_FIREWALL_DRIVER`, `SOAR_IDENTITY_DRIVER`
+and `SOAR_CASES_DRIVER`. The defaults are `simulated` and `memory`, so a fresh
+install changes nothing outside the process.
+
+Every action reports what actually happened: `applied`, `simulated`,
+`refused` or `failed`, and the audit trail and verdicts follow from that. A
+brute-force alert with a simulated or failed block ends as
+`CONTAINMENT_RECOMMENDED`, not `ATTACKER_CONTAINED`, and the action reads
+`Simulated: would block IP ...` or `FAILED to block IP ...: <reason>`.
+
+Guard rails on the firewall: only a single plain IP address is accepted
+(passed to `nft` as an argument, never through a shell); unspecified and
+multicast addresses are refused; anything in `firewall.never_block` (loopback
+by default) is never blocked whatever a verdict says. Put your gateway,
+management hosts and the SOAR host itself there. A playbook whose alert has no
+attacker IP fails instead of guessing one.
+
+### Real blocking with Docker
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.firewall.yml up -d
+sudo nft list set inet aegis blocklist4        # current bans and time left
+```
+
+The override runs the container on the host network with `NET_ADMIN`, so its
+`inet aegis` table filters the host's input and forward traffic, and binds the
+API to 127.0.0.1. The image's `nft` binary carries `cap_net_admin` as a file
+capability and the process stays non-root; without the override the
+capability cannot take effect and blocks report `failed`. CI runs the driver
+against a real kernel: it blocks an address, checks connections from it are
+dropped, then unblocks it.
+
+### Identity and cases
+
+```bash
+# Okta: API token from a dedicated admin holding only the permissions needed
+OKTA_ORG_URL=https://example.okta.com OKTA_API_TOKEN=... SOAR_IDENTITY_DRIVER=okta
+
+# Entra ID: app registration with User.RevokeSessions.All and User.EnableDisableAccount.All
+ENTRA_TENANT_ID=... ENTRA_CLIENT_ID=... ENTRA_CLIENT_SECRET=... SOAR_IDENTITY_DRIVER=entra
+
+# TheHive 5 (THEHIVE_ORGANISATION optional)
+THEHIVE_URL=https://thehive.example THEHIVE_API_KEY=... SOAR_CASES_DRIVER=thehive
+```
+
+The Okta, Entra and TheHive drivers are tested against local fakes that
+record each request (method, path, auth header, body) and check it against the
+vendors' documented APIs; they have not been run against live tenants. If
+TheHive is unreachable the case is still kept locally and marked
+`sync: failed`.
 
 `playbooks/` has the same two workflows as a Tines story
 (`tines_phishing_investigation.json`) and a Shuffle workflow

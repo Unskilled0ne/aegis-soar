@@ -8,6 +8,7 @@ from engine.integrations.firewall import FirewallService
 from engine.integrations.identity import IdentityService
 from engine.integrations.ticketing import CaseManagementService
 from engine.integrations.notifier import NotificationService
+from engine.outcomes import describe
 
 logger = logging.getLogger("soar.approval")
 
@@ -78,17 +79,13 @@ class ApprovalGate:
 
         for action in inv.verdict.recommended_actions:
             if action.action_type == "FIREWALL_BLOCK_IP":
-                self.firewall.block_ip(action.target, reason=action.reason)
-                executed_actions.append(f"Firewall: Blocked IP {action.target}")
+                executed_actions.append(describe(self.firewall.block_ip(action.target, reason=action.reason)))
             elif action.action_type == "BLOCK_DOMAIN":
-                self.firewall.block_domain(action.target, reason=action.reason)
-                executed_actions.append(f"Firewall: Sinkholed domain {action.target}")
+                executed_actions.append(describe(self.firewall.block_domain(action.target, reason=action.reason)))
             elif action.action_type == "REVOKE_USER_SESSIONS":
-                self.identity.revoke_user_sessions(action.target)
-                executed_actions.append(f"Identity: Revoked active sessions for {action.target}")
+                executed_actions.append(describe(self.identity.revoke_user_sessions(action.target)))
             elif action.action_type == "DISABLE_USER_ACCOUNT":
-                self.identity.disable_account(action.target, reason=action.reason)
-                executed_actions.append(f"Identity: Disabled account {action.target}")
+                executed_actions.append(describe(self.identity.disable_account(action.target, reason=action.reason)))
             elif action.action_type == "CREATE_THEHIVE_CASE":
                 c = self.ticketing.create_case(
                     title=f"[Analyst Approved] {inv.verdict.attack_technique}: {inv.alert.event_type}",

@@ -33,10 +33,11 @@ class TestSOAREngine(unittest.TestCase):
         }
         res = self.orchestrator.run_playbook("phishing_triage", alert)
         self.assertEqual(res["status"], "SUCCESS")
-        self.assertEqual(res["verdict"], "MALICIOUS_CONTAINED")
+        # Simulated drivers: the playbook decides to contain but must not claim it did.
+        self.assertEqual(res["verdict"], "CONTAINMENT_RECOMMENDED")
         self.assertIsNotNone(res["case_id"])
-        self.assertTrue(any("Revoked active" in a for a in res["actions_taken"]))
-        self.assertTrue(any("Sinkholed sender domain" in a for a in res["actions_taken"]))
+        self.assertIn("Simulated: would revoke sessions for target@apexfin.corp", " | ".join(res["actions_taken"]))
+        self.assertTrue(any("sinkhole domain login-microsoft-verify.top" in a for a in res["actions_taken"]))
 
     def test_phishing_benign_cleared(self):
         alert = {
@@ -58,9 +59,9 @@ class TestSOAREngine(unittest.TestCase):
         }
         res = self.orchestrator.run_playbook("bruteforce_containment", alert)
         self.assertEqual(res["status"], "SUCCESS")
-        self.assertEqual(res["verdict"], "ATTACKER_CONTAINED")
+        self.assertEqual(res["verdict"], "CONTAINMENT_RECOMMENDED")
         self.assertIsNotNone(res["case_id"])
-        self.assertTrue(any("iptables DROP" in a for a in res["actions_taken"]))
+        self.assertTrue(any(a.startswith("Simulated: would block IP 194.26.29.66") for a in res["actions_taken"]))
 
     def test_threat_intel_ip_private(self):
         intel = ThreatIntelService()
@@ -90,7 +91,7 @@ class TestSOAREngine(unittest.TestCase):
     def test_adguard_domain_sinkhole(self):
         fw = FirewallService(driver="adguard_dns", adguard_url="")
         res = fw.block_domain("c2-malicious.com", reason="Zeek DNS Tunneling Alert")
-        self.assertEqual(res["status"], "success")
+        self.assertEqual(res["status"], "simulated", "nothing was sinkholed without an AdGuard URL")
         self.assertEqual(res["action"], "DOMAIN_SINKHOLED")
         self.assertEqual(res["domain"], "c2-malicious.com")
 

@@ -82,16 +82,18 @@ class LLMInvestigator:
 
         user_content = AlertSanitizer.wrap_untrusted(json.dumps(untrusted_payload, indent=2))
 
+        verdict = None
         if self.provider == "ollama":
             verdict = self._query_ollama(user_content)
-            if verdict:
-                return verdict
         elif self.provider in ("openai", "custom_api"):
             verdict = self._query_openai_compatible(user_content)
-            if verdict:
-                return verdict
+        if verdict:
+            verdict.engine = f"{self.provider}:{self.model_name}"
+            return verdict
 
-        return self._deterministic_fallback_analysis(alert, enrichment, injection_found, injection_details)
+        verdict = self._deterministic_fallback_analysis(alert, enrichment, injection_found, injection_details)
+        verdict.engine = "rules"
+        return verdict
 
     def _query_ollama(self, content: str) -> Optional[InvestigationVerdict]:
         try:

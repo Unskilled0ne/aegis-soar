@@ -31,6 +31,9 @@ class InvestigationVerdict(BaseModel):
     timeline: List[TimelineEvent] = Field(default_factory=list)
     evidence: List[str] = Field(default_factory=list)
     recommended_actions: List[RecommendedAction] = Field(default_factory=list)
+    # Which engine produced the verdict: "rules" for the deterministic
+    # fallback, "<provider>:<model>" when a model answered.
+    engine: str = "rules"
 
 class SecurityAlert(BaseModel):
     alert_id: str

@@ -101,7 +101,8 @@ class ApprovalGate:
             severity="CRITICAL" if inv.verdict.risk_score > 75 else "HIGH",
             case_id=case_id or "N/A",
             iocs=[inv.alert.source_ip] if inv.alert.source_ip else [],
-            actions_taken=executed_actions
+            actions_taken=executed_actions,
+            case_link=self.ticketing.case_link(case_id) if case_id else None,
         )
 
         inv.status = "APPROVED_CONTAINED"

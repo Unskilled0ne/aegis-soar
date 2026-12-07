@@ -118,6 +118,12 @@ class CaseManagementService:
         if failed:
             case["sync"] = f"synced, {len(failed)} observable(s) failed"
 
+    def case_link(self, case_id: Optional[str]) -> Optional[str]:
+        case = self.cases.get(case_id or "")
+        if self.driver == "thehive" and case and case.get("remote_id"):
+            return f"{self.url}/cases/{case['remote_id']}/details"
+        return None
+
     def add_audit_log(self, case_id: str, message: str) -> Optional[str]:
         case = self.cases.get(case_id)
         if not case:

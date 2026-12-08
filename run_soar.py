@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import os
 import sys
 import uvicorn
 from rich.console import Console
@@ -86,6 +87,8 @@ def main():
     parser.add_argument("--test", action="store_true", help="Run automated CLI incident simulation test")
     parser.add_argument("--serve", action="store_true", help="Launch interactive web dashboard")
     parser.add_argument("--port", type=int, default=8082, help="Web dashboard port (default: 8082)")
+    parser.add_argument("--host", default=os.environ.get("SOAR_HOST", "0.0.0.0"),
+                        help="Bind address (default: SOAR_HOST or 0.0.0.0)")
     args = parser.parse_args()
 
     if args.test or not args.serve:
@@ -93,7 +96,7 @@ def main():
 
     if args.serve:
         console.print(f"[bold green]Starting Aegis-SOAR Dashboard on http://0.0.0.0:{args.port}...[/bold green]")
-        uvicorn.run(app, host="0.0.0.0", port=args.port, log_level="warning")
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 if __name__ == "__main__":
     main()

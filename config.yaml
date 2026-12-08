@@ -19,14 +19,29 @@ integrations:
   abuseipdb:
     api_key: ""
   slack:
-    webhook_url: ""
+    webhook_url: ""           # or SLACK_WEBHOOK_URL
+  discord:
+    webhook_url: ""           # or DISCORD_WEBHOOK_URL
+  # IP blocks: "simulated", "nftables" (needs NET_ADMIN on the host's
+  # network namespace; see README) or "wazuh" (firewall-drop active response
+  # on Wazuh agents: WAZUH_API_URL, WAZUH_API_USER, WAZUH_API_PASSWORD). Domains go to AdGuard Home when
+  # adguard_url is set.
   firewall:
-    driver: "adguard_dns"
+    driver: "simulated"
+    wazuh_agents: "all"       # or a comma-separated agent id list
+    never_block:              # never blocked whatever a verdict says
+      - "127.0.0.0/8"
+      - "::1/128"
     adguard_url: "http://adguardhome:3000"
     adguard_user: "admin"
-    adguard_password: ""
+    adguard_password: ""      # use ADGUARD_PASSWORD instead
+  # "simulated", "okta" (OKTA_ORG_URL, OKTA_API_TOKEN) or "entra"
+  # (ENTRA_TENANT_ID, ENTRA_CLIENT_ID, ENTRA_CLIENT_SECRET)
   identity:
-    driver: "mock_okta"
+    driver: "simulated"
+  # "memory" or "thehive" (THEHIVE_URL, THEHIVE_API_KEY, optional THEHIVE_ORGANISATION)
+  cases:
+    driver: "memory"
 
 server:
   host: "0.0.0.0"

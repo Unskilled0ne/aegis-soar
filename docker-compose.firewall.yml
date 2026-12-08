@@ -1,0 +1,13 @@
+# Lets aegis-soar block IPs in the host's nftables.
+#   docker compose -f docker-compose.yml -f docker-compose.firewall.yml up -d
+# Blocks go into the "inet aegis" table and expire on their own; inspect them
+# with `sudo nft list set inet aegis blocklist4`.
+services:
+  aegis-soar:
+    network_mode: host
+    ports: !reset []
+    cap_add:
+      - NET_ADMIN
+    environment:
+      - SOAR_FIREWALL_DRIVER=nftables
+      - SOAR_HOST=127.0.0.1           # host networking: keep the API off other interfaces

@@ -16,6 +16,7 @@ from engine.models import SecurityAlert, PendingInvestigation
 from engine.enrichment import EnrichmentPipeline
 from engine.investigator import LLMInvestigator
 from engine.approval import ApprovalGate
+from engine.outcomes import describe, step_status
 
 logger = logging.getLogger("soar.orchestrator")
 
@@ -28,7 +29,7 @@ class SOAROrchestrator:
         abuse_key = os.environ.get("ABUSEIPDB_API_KEY") or integrations_cfg.get("abuseipdb", {}).get("api_key", "")
         slack_url = os.environ.get("SLACK_WEBHOOK_URL") or integrations_cfg.get("slack", {}).get("webhook_url", "")
         fw_cfg = integrations_cfg.get("firewall", {})
-        fw_driver = fw_cfg.get("driver", "mock_iptables")
+        fw_driver = os.environ.get("SOAR_FIREWALL_DRIVER") or fw_cfg.get("driver", "simulated")
         adguard_url = fw_cfg.get("adguard_url", "")
         adguard_user = fw_cfg.get("adguard_user", "")
         adguard_pass = os.environ.get("ADGUARD_PASSWORD") or fw_cfg.get("adguard_password", "")
@@ -37,17 +38,26 @@ class SOAROrchestrator:
         self.abuse_score_threshold = thresholds.get("abuseipdb_confidence_score", 75)
         self.bruteforce_attempts_threshold = thresholds.get("brute_force_failed_attempts", 5)
 
-        id_driver = integrations_cfg.get("identity", {}).get("driver", "mock_okta")
+        id_cfg = integrations_cfg.get("identity", {})
         self.threat_intel = ThreatIntelService(vt_api_key=vt_key, abuse_api_key=abuse_key)
-        self.identity = IdentityService(driver=id_driver)
+        self.identity = IdentityService(
+            driver=os.environ.get("SOAR_IDENTITY_DRIVER") or id_cfg.get("driver", "simulated"), config=id_cfg
+        )
         self.firewall = FirewallService(
             driver=fw_driver,
             adguard_url=adguard_url,
             adguard_user=adguard_user,
-            adguard_pass=adguard_pass
+            adguard_pass=adguard_pass,
+            never_block=fw_cfg.get("never_block"),
+            wazuh_agents=fw_cfg.get("wazuh_agents", "all"),
         )
-        self.ticketing = CaseManagementService()
-        self.notifier = NotificationService(webhook_url=slack_url)
+        self.ticketing = CaseManagementService(
+            platform=os.environ.get("SOAR_CASES_DRIVER") or integrations_cfg.get("cases", {}).get("driver", "memory")
+        )
+        self.notifier = NotificationService(
+            webhook_url=slack_url,
+            discord_webhook_url=os.environ.get("DISCORD_WEBHOOK_URL") or integrations_cfg.get("discord", {}).get("webhook_url", ""),
+        )
         self.wazuh = WazuhConnector()
         self.enrichment = EnrichmentPipeline(threat_intel=self.threat_intel, config=self.config)
         self.investigator = LLMInvestigator(config=self.config)
@@ -134,7 +144,7 @@ class SOAROrchestrator:
         recipient = alert.get("recipient_email") or "user@apexfin.corp"
         sender = alert.get("sender_email") or "unknown@external.com"
         urls = alert.get("extracted_urls") or []
-        sender_ip = alert.get("sender_ip") or "185.220.101.5"
+        sender_ip = alert.get("sender_ip")
         steps.append({"step": "INGEST_ALERT", "status": "COMPLETED", "details": f"Ingested email from {sender} to {recipient} with {len(urls)} URLs."})
 
         intel_findings = []
@@ -153,37 +163,44 @@ class SOAROrchestrator:
                 title=f"Automated Triage: High-Confidence Phishing Attack Targeting {recipient}",
                 severity=severity,
                 description=f"Inbound email from {sender} contained confirmed credential harvesting URL.",
-                iocs=urls + [sender_ip]
+                iocs=urls + ([sender_ip] if sender_ip else [])
             )
             case_id = case["case_id"]
-            steps.append({"step": "CREATE_CASE", "status": "COMPLETED", "details": f"Created incident case {case_id} in TheHive."})
+            steps.append({"step": "CREATE_CASE", "status": "COMPLETED", "details": f"Created case {case_id} ({case.get('sync')})."})
 
-            self.identity.revoke_user_sessions(recipient)
-            actions.append(f"Revoked active SSO/OAuth tokens for {recipient}")
-            self.ticketing.add_audit_log(case_id, f"Revoked active sessions for {recipient}")
-            steps.append({"step": "CONTAIN_USER", "status": "COMPLETED", "details": f"Revoked user sessions for {recipient}."})
+            outcomes = [self.identity.revoke_user_sessions(recipient)]
+            steps.append({"step": "CONTAIN_USER", "status": step_status(outcomes[0]), "details": describe(outcomes[0])})
 
             sender_addr = email.utils.parseaddr(sender)[1]
-            sender_domain = sender_addr.split("@")[-1] if "@" in sender_addr else "external-domain.com"
-            self.firewall.block_domain(sender_domain, reason="Phishing domain delivery")
-            self.firewall.block_ip(sender_ip, reason="Malicious email relay source")
-            actions.append(f"Sinkholed sender domain {sender_domain} and blocked IP {sender_ip}")
-            self.ticketing.add_audit_log(case_id, f"Blocked domain {sender_domain} and IP {sender_ip}")
-            steps.append({"step": "FIREWALL_BLOCK", "status": "COMPLETED", "details": f"Injected perimeter block rules for {sender_ip}."})
+            sender_domain = sender_addr.split("@")[-1] if "@" in sender_addr else None
+            fw_outcomes = []
+            if sender_domain:
+                fw_outcomes.append(self.firewall.block_domain(sender_domain, reason="Phishing domain delivery"))
+            if sender_ip:
+                fw_outcomes.append(self.firewall.block_ip(sender_ip, reason="Malicious email relay source"))
+            for o in fw_outcomes:
+                steps.append({"step": "FIREWALL_BLOCK", "status": step_status(o), "details": describe(o)})
+            outcomes += fw_outcomes
 
-            self.notifier.dispatch_alert(
-                title=f"Phishing Contained: {recipient}",
+            for o in outcomes:
+                actions.append(describe(o))
+                self.ticketing.add_audit_log(case_id, describe(o))
+
+            note = self.notifier.dispatch_alert(
+                title=f"Phishing targeting {recipient}",
                 severity=severity,
                 case_id=case_id,
                 iocs=urls,
-                actions_taken=actions
+                actions_taken=actions,
+                case_link=self.ticketing.case_link(case_id),
             )
-            steps.append({"step": "DISPATCH_NOTIFICATIONS", "status": "COMPLETED", "details": "Dispatched high-priority Slack webhook."})
+            steps.append({"step": "DISPATCH_NOTIFICATIONS", "status": "COMPLETED", "details": f"Notifications: {note['deliveries']}"})
 
+            contained = all(o["status"] == "applied" for o in outcomes)
             return {
                 "status": "SUCCESS",
-                "verdict": "MALICIOUS_CONTAINED",
-                "summary": f"Neutralized phishing attack targeting {recipient}. Account sessions revoked and IOCs blocked.",
+                "verdict": "MALICIOUS_CONTAINED" if contained else "CONTAINMENT_RECOMMENDED",
+                "summary": f"Phishing targeting {recipient}: " + "; ".join(describe(o) for o in outcomes) + ".",
                 "actions_taken": actions,
                 "case_id": case_id
             }
@@ -198,8 +215,17 @@ class SOAROrchestrator:
             }
 
     def _playbook_bruteforce(self, exec_id: str, alert: Dict[str, Any], steps: List[Dict[str, Any]]) -> Dict[str, Any]:
-        attacker_ip = alert.get("attacker_ip") or "194.26.29.66"
-        attempt_count = alert.get("attempt_count") if alert.get("attempt_count") is not None else 14
+        attacker_ip = alert.get("attacker_ip")
+        if not attacker_ip:
+            steps.append({"step": "INGEST_ALERT", "status": "FAILED", "details": "Alert has no attacker_ip."})
+            return {
+                "status": "FAILED",
+                "verdict": "EXECUTION_ERROR",
+                "summary": "Brute-force alert without attacker_ip; nothing to contain.",
+                "actions_taken": [],
+                "case_id": None,
+            }
+        attempt_count = int(alert.get("attempt_count") or 0)
         service = alert.get("service") or "SSH / Honeypot"
         steps.append({"step": "INGEST_ALERT", "status": "COMPLETED", "details": f"Received {service} brute force alert from {attacker_ip} ({attempt_count} attempts)."})
 
@@ -223,22 +249,24 @@ class SOAROrchestrator:
             case_id = case["case_id"]
 
             fw_res = self.firewall.block_ip(attacker_ip, reason=f"High frequency {service} brute-force attack", ttl_minutes=1440)
-            actions.append(f"Applied iptables DROP rule for {attacker_ip} (24h ban)")
-            steps.append({"step": "FIREWALL_BLOCK", "status": "COMPLETED", "details": f"Injected rule: {fw_res['rule']}"})
+            actions.append(describe(fw_res))
+            self.ticketing.add_audit_log(case_id, describe(fw_res))
+            steps.append({"step": "FIREWALL_BLOCK", "status": step_status(fw_res), "details": describe(fw_res)})
 
-            self.notifier.dispatch_alert(
-                title=f"Brute-Force Attacker Auto-Banned: {attacker_ip}",
+            note = self.notifier.dispatch_alert(
+                title=f"Brute force from {attacker_ip}",
                 severity=severity,
                 case_id=case_id,
                 iocs=[attacker_ip],
-                actions_taken=actions
+                actions_taken=actions,
+                case_link=self.ticketing.case_link(case_id),
             )
-            steps.append({"step": "DISPATCH_NOTIFICATIONS", "status": "COMPLETED", "details": "Alerted SecOps team via Slack."})
+            steps.append({"step": "DISPATCH_NOTIFICATIONS", "status": "COMPLETED", "details": f"Notifications: {note['deliveries']}"})
 
             return {
                 "status": "SUCCESS",
-                "verdict": "ATTACKER_CONTAINED",
-                "summary": f"Attacking IP {attacker_ip} isolated with iptables DROP rule and logged to {case_id}.",
+                "verdict": "ATTACKER_CONTAINED" if fw_res["status"] == "applied" else "CONTAINMENT_RECOMMENDED",
+                "summary": f"{describe(fw_res)}; logged to {case_id}.",
                 "actions_taken": actions,
                 "case_id": case_id
             }

@@ -32,7 +32,7 @@ class TestAegisInvestigator(unittest.TestCase):
         appr_res = self.orchestrator.approval_gate.approve(inv.investigation_id, analyst_id="soc_analyst@apexfin.corp")
         self.assertEqual(appr_res["status"], "success")
         self.assertEqual(inv.status, "APPROVED_CONTAINED")
-        self.assertTrue(any("Blocked IP" in a for a in appr_res["actions_executed"]))
+        self.assertTrue(any("block IP 194.26.29.66" in a for a in appr_res["actions_executed"]))
 
     def test_investigation_rejection_flow(self):
         alert = SecurityAlert(

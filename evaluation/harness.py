@@ -1,3 +1,4 @@
+import argparse
 import glob
 import json
 import os
@@ -36,19 +37,20 @@ class EvaluationHarness:
         console.print()
         console.print(Panel.fit(
             f"[bold cyan]Aegis Investigator Triage Evaluation Harness[/bold cyan]\n"
-            f"[dim]Benchmarking LLM Investigator vs Rule-Based Baseline on {len(scenarios)} Labelled Scenarios[/dim]",
+            f"[dim]Investigator vs rule-based baseline on {len(scenarios)} Labelled Scenarios[/dim]",
             border_style="cyan"
         ))
 
         ai_results = []
+        engines = set()
         bl_results = []
 
         scenario_table = Table(title="Scenario Verdict Comparison", border_style="dim")
         scenario_table.add_column("Scenario ID", style="bold cyan")
         scenario_table.add_column("Ground Truth", justify="center")
-        scenario_table.add_column("AI Verdict", justify="center")
-        scenario_table.add_column("AI Risk", justify="center", style="yellow")
-        scenario_table.add_column("AI Latency", justify="center")
+        scenario_table.add_column("Investigator", justify="center")
+        scenario_table.add_column("Risk", justify="center", style="yellow")
+        scenario_table.add_column("Latency", justify="center")
         scenario_table.add_column("Baseline Verdict", justify="center")
         scenario_table.add_column("Baseline Match", justify="center")
 
@@ -60,6 +62,7 @@ class EvaluationHarness:
             investigation = self.orchestrator.investigate_alert(alert)
             ai_latency = int((time.time() - t0) * 1000)
             ai_verdict = investigation.verdict.verdict
+            engines.add(investigation.verdict.engine)
             ai_risk = investigation.verdict.risk_score
 
             t1 = time.time()
@@ -119,8 +122,8 @@ class EvaluationHarness:
 
         metrics_table = Table(title="Triage Performance vs Baseline", border_style="green")
         metrics_table.add_column("Metric", style="bold white")
-        metrics_table.add_column("Aegis Investigator (AI)", style="bold green", justify="center")
-        metrics_table.add_column("No-AI Baseline", style="dim", justify="center")
+        metrics_table.add_column("Investigator", style="bold green", justify="center")
+        metrics_table.add_column("Rule baseline", style="dim", justify="center")
         metrics_table.add_column("Improvement Delta", style="bold yellow", justify="center")
 
         metrics_table.add_row("Accuracy", f"{ai_metrics['accuracy']:.1f}%", f"{bl_metrics['accuracy']:.1f}%", f"+{ai_metrics['accuracy'] - bl_metrics['accuracy']:.1f}%")
@@ -130,8 +133,29 @@ class EvaluationHarness:
         metrics_table.add_row("Mean Triage Time", f"{ai_metrics['avg_latency']:.1f}ms", f"{bl_metrics['avg_latency']:.1f}ms", "Automated (<50ms)")
 
         console.print(metrics_table)
+        console.print(f"Investigator engine: {', '.join(sorted(engines))}")
+        if "rules" in engines:
+            console.print(
+                "[bold yellow]No model answered for at least one scenario, so those verdicts come from "
+                "the investigator's deterministic fallback rules, not an LLM.[/bold yellow]"
+            )
         console.print()
+        return {"engines": sorted(engines), "investigator": ai_metrics, "baseline": bl_metrics}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Score the investigator against labelled scenarios")
+    parser.add_argument(
+        "--require-llm",
+        action="store_true",
+        help="exit 2 if any verdict came from the fallback rules instead of the configured model",
+    )
+    args = parser.parse_args(argv)
+    result = EvaluationHarness().run_evaluation()
+    if args.require_llm and "rules" in result["engines"]:
+        return 2
+    return 0
+
 
 if __name__ == "__main__":
-    harness = EvaluationHarness()
-    harness.run_evaluation()
+    sys.exit(main())

@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Set up Python 3.10
       uses: actions/setup-python@v5
       with:
@@ -39,7 +39,7 @@ jobs:
     # own network namespace and checks that traffic from it is dropped.
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: nftables driver against a real kernel
       run: |
         docker run --rm --cap-add NET_ADMIN -e REQUIRE_NFT=1 -v "$PWD":/src:ro python:3.12-slim sh -ec '

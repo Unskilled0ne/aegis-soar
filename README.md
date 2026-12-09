@@ -1,3 +1,5 @@
+> **Moved.** This project now lives in [`defense-stack/aegis-soar`](https://github.com/Unskilled0ne/defense-stack/tree/main/aegis-soar) with its full history. This repository is archived.
+
 # aegis-soar
 
 Incident response orchestration for a small SOC or homelab. It takes alerts
